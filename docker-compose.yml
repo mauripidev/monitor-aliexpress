@@ -1,0 +1,81 @@
+﻿x-db-env: &database
+  DB_HOST: db
+  DB_PORT: "5432"
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+  SPIKE_PERCENT: ${SPIKE_PERCENT:-20}
+  EXTREME_PERCENT: ${EXTREME_PERCENT:-50}
+  PROMOTION_PERCENT: ${PROMOTION_PERCENT:-10}
+  MONITOR_BASE_URL: http://127.0.0.1:18000
+
+x-runtime: &runtime
+  image: monitor-aliexpress:local
+  pull_policy: never
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: monitor
+      POSTGRES_DB: monitor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitor -d monitor"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  migrate:
+    <<: *runtime
+    restart: "no"
+    environment: *database
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+  api:
+    <<: *runtime
+    build: .
+    environment: *database
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:18000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+  worker:
+    <<: *runtime
+    environment: *database
+    depends_on:
+      api: {condition: service_healthy}
+    command: ["python", "-m", "app.workers.scheduler", "run"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.stat('/tmp/monitor-worker').st_mtime < 50"]
+      interval: 15s
+      retries: 4
+  dashboard:
+    <<: *runtime
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      DASHBOARD_API_URL: http://api:8000
+    command: ["python", "-m", "streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0"]
+    ports: ["127.0.0.1:8501:8501"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health',timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+volumes:
+  pgdata:

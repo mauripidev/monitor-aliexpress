@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Capturas do console de desenvolvedor com dados de sessão
+/img/img1.png
+/img/img2.png
+
+/backups/
+*.dump

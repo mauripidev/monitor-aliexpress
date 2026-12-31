@@ -1,0 +1,14 @@
+﻿**
+!requirements.txt
+!app/
+!app/**
+!dashboard/
+!dashboard/**
+!.streamlit/
+!.streamlit/config.toml
+!migrations/
+!migrations/**
+!alembic.ini
+**/__pycache__/
+**/*.pyc
+**/.env*
